@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "GitHub 仓库",
+    "description": "直接读写你自己 GitHub 账号里的仓库内容：文件、分支、提交、新建仓库，也能发任意 GitHub REST 请求（issue、PR、release……）。第一次用先到「设置 → GitHub 账号」填一个个人访问令牌；令牌只留在本机，不会进入对话记录。"
+  }
+}

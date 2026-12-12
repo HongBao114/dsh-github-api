@@ -1,0 +1,54 @@
+{
+  "name": "dsh-github-repos",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Reads and writes GitHub repository content as your own account through GitHub REST API tools, with a token settings page.",
+  "license": "MIT",
+  "author": "HongBao114",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HongBao114/dsh-github-repos.git"
+  },
+  "homepage": "https://github.com/HongBao114/dsh-github-repos#readme",
+  "bugs": {
+    "url": "https://github.com/HongBao114/dsh-github-repos/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "github",
+    "git",
+    "repository"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  }
+}

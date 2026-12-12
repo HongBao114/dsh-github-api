@@ -1,0 +1,10 @@
+- insert:
+    - id: github-repos
+      name: dsh-github-repos
+      config:
+        apiBase: https://api.github.com
+        token: ''
+        defaultOwner: ''
+        readOnly: false
+        allowEnvToken: true
+        timeoutMs: 30000
