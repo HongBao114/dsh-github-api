@@ -116,9 +116,12 @@ window.__ModuleLoader__.load({
 .ghp-hint{margin:0;font-size:12px;line-height:1.55;color:var(--dsw-alias-label-secondary)}
 .ghp-actions{display:flex;flex-wrap:wrap;gap:8px}
 .ghp-btn{appearance:none;cursor:pointer;height:28px;padding:0 10px;border-radius:8px;font-size:12px;border:.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill,#ffffff);color:var(--dsw-alias-label-primary)}
-.ghp-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2)}
+.ghp-btn:hover:not(:disabled){background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.ghp-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 .ghp-btn:disabled{opacity:.55;cursor:default}
 .ghp-btn.primary{border-color:transparent;background:var(--dsw-alias-brand-primary);color:#ffffff}
+/* 主按钮的悬停必须单独写：通用 hover 会把背景换成浅色，而白字不变，蓝底白字的按钮会变成白底白字、看起来像消失了 */
+.ghp-btn.primary:hover:not(:disabled){background:var(--dsw-alias-brand-primary);color:#ffffff;box-shadow:inset 0 0 0 100px rgba(0,0,0,.08)}
 .ghp-btn.danger{border-color:var(--dsw-alias-state-error-primary);background:transparent}
 .ghp-btn.quiet{background:transparent}
 .ghp-note{margin:0;padding:8px 10px;border-radius:var(--dsw-radius-md,12px);border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-settings-card-fill,#ffffff);color:var(--dsw-alias-label-primary);font-size:12.5px;line-height:1.55;white-space:pre-line}
