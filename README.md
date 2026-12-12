@@ -14,13 +14,14 @@
 
 ## 安装
 
-在 DSH 里打开 **设置 → 插件 → 添加插件**，填：
+在 DSH 里打开 **设置 → 插件 → 添加插件**，填下面任意一个：
 
 ```
-github:HongBao114/dsh-github-api
+dsh-github-api                                 # npm
+github:HongBao114/dsh-github-api               # 直接从 GitHub 装
 ```
 
-也可以让 agent 调用 `plugin_manager`：`action: install_bundle`、`target: github:HongBao114/dsh-github-api`。
+也可以让 agent 调用 `plugin_manager`：`action: install_bundle`、`target: dsh-github-api`。
 
 装好即用，不需要额外安装任何东西。
 
