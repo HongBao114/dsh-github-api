@@ -7,7 +7,7 @@
 // 视觉沿用宿主设置页的 surface 和主题变量（--dsw-alias-*），浅色 / 深色跟随宿主。
 
 window.__ModuleLoader__.load({
-  id: '@local/github-repos',
+  id: 'dsh-github-repos',
   factory(require) {
     const React = require('react')
     const h = React.createElement
