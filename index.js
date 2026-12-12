@@ -15,11 +15,11 @@
  * 工具结果里永远不会出现令牌原文。
  *
  * 网页半边（client.js）在「设置 → GitHub 账号」里给同一套操作做界面：
- * 这里注册 /plugins/github-repos/* 三个接口给它用，令牌不经过对话记录。
+ * 这里注册 /plugins/github-api/* 三个接口给它用，令牌不经过对话记录。
  *
  * 只依赖 Node 自带的 `fetch`、`Buffer` 和 `node:fs`，不装任何 npm 包。
  *
- * @module github-repos
+ * @module github-api
  */
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
@@ -27,7 +27,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 /** Loader 行 id / 数据目录名。 */
-export const name = 'github-repos'
+export const name = 'github-api'
 
 /** 只需要工具注册表；webServer / credentials 都是可选服务。 */
 export const inject = ['tools']
@@ -44,11 +44,11 @@ const TOKEN_FILE_ALIAS = `${TOKEN_FILE}.txt`
 /** 记住上次认证成功的账号名，下次省一次请求。 */
 const ACCOUNT_FILE = join(DATA_DIR, 'account.json')
 
-/** 凭据服务里这条记录的名字。 */
+/** 凭据服务里这条记录的名字。这是稳定的存储键：改包名也不要改它，否则已保存的令牌会失联。 */
 const CREDENTIAL_KEY = 'github-repos'
 
 /** 网页半边访问的三个接口，全部在这个前缀下面。 */
-const UI_PATH = '/plugins/github-repos'
+const UI_PATH = '/plugins/github-api'
 
 /** 一次工具结果最多返回这么多字符。 */
 const MAX_OUTPUT_CHARS = 16_000
@@ -70,7 +70,7 @@ export const DEFAULTS = Object.freeze({
   readOnly: false,
   allowEnvToken: true,
   timeoutMs: 30_000,
-  userAgent: 'dsh-github-repos/1.0',
+  userAgent: 'dsh-github-api/1.0.1',
 })
 
 /** 合并默认值与配置，规整类型并收集问题。 */
@@ -619,8 +619,8 @@ function blocked(req, res, method) {
     res.end(JSON.stringify({ ok: false, error: `只接受 ${method}` }))
     return true
   }
-  if (method !== 'GET' && req.headers['x-github-repos'] !== '1') {
-    sendJson(res, 403, { ok: false, error: '缺少 x-github-repos 请求头' })
+  if (method !== 'GET' && req.headers['x-github-api'] !== '1') {
+    sendJson(res, 403, { ok: false, error: '缺少 x-github-api 请求头' })
     return true
   }
   return false

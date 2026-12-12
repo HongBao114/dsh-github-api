@@ -1,6 +1,6 @@
 - insert:
-    - id: github-repos
-      name: dsh-github-repos
+    - id: github-api
+      name: dsh-github-api
       config:
         apiBase: https://api.github.com
         token: ''

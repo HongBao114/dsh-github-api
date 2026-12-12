@@ -3,18 +3,18 @@
 // 在「设置 → GitHub 账号」里放一个令牌设置页：粘贴个人访问令牌 → 校验 → 存进宿主侧的
 // 凭据服务；令牌只在浏览器和本机宿主之间传递，不经过对话记录。
 //
-// 只读写宿主半边注册的 /plugins/github-repos/* 三个接口，不碰会话数据。
+// 只读写宿主半边注册的 /plugins/github-api/* 三个接口，不碰会话数据。
 // 视觉沿用宿主设置页的 surface 和主题变量（--dsw-alias-*），浅色 / 深色跟随宿主。
 
 window.__ModuleLoader__.load({
-  id: 'dsh-github-repos',
+  id: 'dsh-github-api',
   factory(require) {
     const React = require('react')
     const h = React.createElement
     const { useState, useEffect } = React
 
     /** 宿主接口前缀，和 index.js 里的 UI_PATH 一致。 */
-    const API = '/plugins/github-repos'
+    const API = '/plugins/github-api'
 
     /** 中文文案（同时也是缺字典时的兜底）。 */
     const ZH = {
@@ -186,7 +186,7 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(`${API}/token`, {
             method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-github-repos': '1', accept: 'application/json' },
+            headers: { 'content-type': 'application/json', 'x-github-api': '1', accept: 'application/json' },
             body: JSON.stringify({ token }),
           })
           const body = await readJson(response)
@@ -213,7 +213,7 @@ window.__ModuleLoader__.load({
         try {
           const response = await fetch(`${API}/token/delete`, {
             method: 'POST',
-            headers: { 'x-github-repos': '1', accept: 'application/json' },
+            headers: { 'x-github-api': '1', accept: 'application/json' },
           })
           const body = await readJson(response)
           if (!body.ok) throw new Error(body.error || `HTTP ${response.status}`)
@@ -395,7 +395,7 @@ window.__ModuleLoader__.load({
               }
             }
           } catch (error) {
-            console.error('github-repos: 注册文案失败，用中文兜底', error)
+            console.error('github-api: 注册文案失败，用中文兜底', error)
           }
         }
 
@@ -404,7 +404,7 @@ window.__ModuleLoader__.load({
         ctx.slots.inject('settings.section', () => ctx.slots.register(
           {
             name: 'settings.section',
-            id: 'github-repos',
+            id: 'github-api',
             order: 40,
             label: () => translate('title'),
           },

@@ -1,4 +1,6 @@
-# dsh-github-repos
+# dsh-github-api
+
+> 原名 `dsh-github-repos`，因与本生态中另一个同名插件（走 `gh` CLI + 本地克隆的路线）重名而改名；GitHub 会自动把旧地址跳转到新地址。
 
 让 DeepSeek Harness 里的模型用**你自己 GitHub 账号的令牌**读写仓库内容：看仓库、看分支和提交、读文件、写文件、删文件、建仓库，以及发任意 GitHub REST 请求（issue、PR、release、workflow……）。
 
@@ -15,10 +17,10 @@
 在 DSH 里打开 **设置 → 插件 → 添加插件**，填：
 
 ```
-github:HongBao114/dsh-github-repos
+github:HongBao114/dsh-github-api
 ```
 
-也可以让 agent 调用 `plugin_manager`：`action: install_bundle`、`target: github:HongBao114/dsh-github-repos`。
+也可以让 agent 调用 `plugin_manager`：`action: install_bundle`、`target: github:HongBao114/dsh-github-api`。
 
 装好即用，不需要额外安装任何东西。
 
@@ -33,7 +35,7 @@ github:HongBao114/dsh-github-repos
 
 > 不要把令牌贴进对话：工具参数会留在会话记录里，设置页不会。
 
-令牌存在哪：优先 DSH 的凭据服务（`ctx.credentials`）；没有该服务时回落到 `~/.dsh/plugins-data/github-repos/token`（0600）。也支持 `GITHUB_TOKEN` / `GH_TOKEN` 环境变量和 `config.token`。
+令牌存在哪：优先 DSH 的凭据服务（`ctx.credentials`）；没有该服务时回落到 `~/.dsh/plugins-data/github-api/token`（0600）。也支持 `GITHUB_TOKEN` / `GH_TOKEN` 环境变量和 `config.token`。
 
 ## 用法
 
@@ -58,7 +60,7 @@ github:HongBao114/dsh-github-repos
 
 ## 配置
 
-在 profile 的 `cordis.patch.yml` 里 `github-repos` 这一行的 `config` 下（改完重载插件生效）：
+在 profile 的 `cordis.patch.yml` 里 `github-api` 这一行的 `config` 下（改完重载插件生效）：
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
@@ -68,7 +70,7 @@ github:HongBao114/dsh-github-repos
 | `allowEnvToken` | 布尔 | `true` | 是否读 `GITHUB_TOKEN` / `GH_TOKEN` |
 | `apiBase` | 字符串 | `https://api.github.com` | GitHub 企业版改成 `https://<域名>/api/v3` |
 | `timeoutMs` | 数字 | `30000` | 单次请求超时（毫秒，1000–120000） |
-| `userAgent` | 字符串 | `dsh-github-repos/1.0` | 请求里的 User-Agent |
+| `userAgent` | 字符串 | `dsh-github-api/1.0.1` | 请求里的 User-Agent |
 
 ## 行为与限制
 
@@ -88,7 +90,7 @@ github:HongBao114/dsh-github-repos
 ## 开发
 
 ```
-index.js          宿主半边：4 个工具 + /plugins/github-repos/* 三个设置页接口
+index.js          宿主半边：4 个工具 + /plugins/github-api/* 三个设置页接口
 client.js         网页半边：设置 → GitHub 账号 的令牌表单（window.__ModuleLoader__ 格式，无构建）
 cordis.patch.yml  bundle 行声明
 locale/           插件卡片的中英文标题和描述

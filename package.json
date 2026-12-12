@@ -1,17 +1,17 @@
 {
-  "name": "dsh-github-repos",
-  "version": "1.0.0",
+  "name": "dsh-github-api",
+  "version": "1.0.1",
   "type": "module",
   "description": "Reads and writes GitHub repository content as your own account through GitHub REST API tools, with a token settings page.",
   "license": "MIT",
   "author": "HongBao114",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/HongBao114/dsh-github-repos.git"
+    "url": "git+https://github.com/HongBao114/dsh-github-api.git"
   },
-  "homepage": "https://github.com/HongBao114/dsh-github-repos#readme",
+  "homepage": "https://github.com/HongBao114/dsh-github-api#readme",
   "bugs": {
-    "url": "https://github.com/HongBao114/dsh-github-repos/issues"
+    "url": "https://github.com/HongBao114/dsh-github-api/issues"
   },
   "keywords": [
     "dsh",
