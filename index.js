@@ -81,7 +81,7 @@ export const DEFAULTS = Object.freeze({
   readOnly: false,
   allowEnvToken: true,
   timeoutMs: 30_000,
-  userAgent: 'dsh-github-api/1.0.2',
+  userAgent: 'dsh-github-api/1.0.3',
 })
 
 /** 合并默认值与配置，规整类型并收集问题。 */
@@ -639,48 +639,66 @@ function blocked(req, res, method) {
 
 /**
  * 注册网页接口。没有 webServer（比如纯命令行 profile）就什么也不做。
+ *
+ * DSH 0.3 起，插件行可能比 webServer 服务更早就绪，apply 里当场 `ctx.get('webServer')`
+ * 会拿到 undefined，接口就静默消失了（设置页因此 404）。所以用 `ctx.inject` 等服务
+ * 就绪后再注册；服务始终不出现的 profile 里这段就永远不执行，四个工具照常可用。
  * @param ctx 插件上下文。
  * @param operations 共用的令牌操作。
  */
 function registerWebRoutes(ctx, operations) {
-  let server
-  try {
-    server = ctx.get?.('webServer')
-  } catch {
-    server = undefined
+  /** 服务就绪后执行一次；注册挂在注入上下文上，服务下线时自动回收。 */
+  const attach = webCtx => {
+    let server
+    try {
+      server = webCtx.get?.('webServer') ?? webCtx.webServer
+    } catch {
+      server = undefined
+    }
+    if (!server || typeof server.register !== 'function') return
+
+    const route = (path, handler) => {
+      webCtx.effect(() => server.register({ kind: 'exact', path: `${UI_PATH}${path}`, handler }))
+    }
+
+    route('/state', (req, res) => {
+      if (blocked(req, res, 'GET')) return
+      operations.state()
+        .then(state => sendJson(res, 200, { ok: true, state }))
+        .catch(error => sendJson(res, 500, { ok: false, error: error?.message || String(error) }))
+    })
+
+    route('/token', (req, res) => {
+      if (blocked(req, res, 'POST')) return
+      readJsonBody(req)
+        .then(body => {
+          if (typeof body.token !== 'string') throw new Error('缺少 token 字段')
+          return operations.save(body.token)
+        })
+        .then(state => sendJson(res, 200, { ok: true, state }))
+        .catch(error => sendJson(res, 400, { ok: false, error: error?.message || String(error) }))
+    })
+
+    route('/token/delete', (req, res) => {
+      if (blocked(req, res, 'POST')) return
+      operations.forget()
+        .then(state => sendJson(res, 200, { ok: true, state }))
+        .catch(error => sendJson(res, 500, { ok: false, error: error?.message || String(error) }))
+    })
+
+    console.log(`[${name}] 设置页接口已就绪：${UI_PATH}/*`)
   }
-  if (!server || typeof server.register !== 'function') return false
 
-  const route = (path, handler) => {
-    ctx.effect(() => server.register({ kind: 'exact', path: `${UI_PATH}${path}`, handler }))
+  if (typeof ctx.inject === 'function') {
+    try {
+      ctx.inject(['webServer'], attach)
+      return
+    } catch (error) {
+      // 老版本 cordis 没有可用的 inject 时退回当场注册
+      console.log(`[${name}] 等待 webServer 失败，改成立即注册：${error?.message || error}`)
+    }
   }
-
-  route('/state', (req, res) => {
-    if (blocked(req, res, 'GET')) return
-    operations.state()
-      .then(state => sendJson(res, 200, { ok: true, state }))
-      .catch(error => sendJson(res, 500, { ok: false, error: error?.message || String(error) }))
-  })
-
-  route('/token', (req, res) => {
-    if (blocked(req, res, 'POST')) return
-    readJsonBody(req)
-      .then(body => {
-        if (typeof body.token !== 'string') throw new Error('缺少 token 字段')
-        return operations.save(body.token)
-      })
-      .then(state => sendJson(res, 200, { ok: true, state }))
-      .catch(error => sendJson(res, 400, { ok: false, error: error?.message || String(error) }))
-  })
-
-  route('/token/delete', (req, res) => {
-    if (blocked(req, res, 'POST')) return
-    operations.forget()
-      .then(state => sendJson(res, 200, { ok: true, state }))
-      .catch(error => sendJson(res, 500, { ok: false, error: error?.message || String(error) }))
-  })
-
-  return true
+  attach(ctx)
 }
 
 // ---------------------------------------------------------------------------
@@ -1412,8 +1430,8 @@ export function apply(ctx, config) {
     ctx.effect(() => ctx.tools.register(definition))
   }
 
-  const hasWeb = registerWebRoutes(ctx, operations)
+  registerWebRoutes(ctx, operations)
 
-  console.log(`[${name}] 已启用，API ${settings.apiBase}${settings.readOnly ? '（只读模式）' : ''}${hasWeb ? '，设置页接口已就绪' : ''}`)
+  console.log(`[${name}] 已启用，API ${settings.apiBase}${settings.readOnly ? '（只读模式）' : ''}`)
   for (const problem of settings.problems) console.log(`[${name}] 配置有问题：${problem}`)
 }

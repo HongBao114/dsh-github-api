@@ -1,6 +1,6 @@
 {
   "name": "dsh-github-api",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "type": "module",
   "description": "Reads and writes GitHub repository content as your own account through GitHub REST API tools, with a token settings page.",
   "license": "MIT",
