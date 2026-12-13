@@ -54,6 +54,33 @@ window.__ModuleLoader__.load({
       howTo2: 'classic：Generate new token (classic)，勾 repo；fine-grained：选定仓库，给 Contents 的 Read and write。',
       howTo3: '生成后复制令牌，粘到上面的输入框里保存。令牌只显示一次，记得当场复制。',
       whyNotChat: '不要把令牌粘进对话里：工具参数会留在会话记录中。已经粘过的话，到 GitHub 撤销并重新生成一个。',
+      npmTitle: 'npm 发布',
+      npmSubtitle: '把包发到 npm：令牌存在本机凭据服务，发布时由 AI 调用 npm_publish 工具执行，令牌不会进入对话记录。',
+      npmTokenLabel: 'npm 访问令牌',
+      npmTokenHint: 'npm 网站 → 头像 → Access Tokens → Generate New Token：选 Granular Access Token，Permissions 选 Read and write，Packages 选 All packages，勾上 Bypass 2FA。',
+      npmSave: '保存并验证',
+      npmSaving: '验证中…',
+      npmAccount: 'npm 账号',
+      npmRegistry: 'registry',
+      npmSource: '令牌来源',
+      npmReplace: '换一个令牌',
+      npmRemove: '删除令牌',
+      npmConfirmRemove: '真的删除？',
+      npmRefresh: '刷新状态',
+      npmConnected: '已配置',
+      npmNotConnected: '未配置',
+      npmInvalid: '令牌无效',
+      npmEmpty: '先粘贴令牌再保存。',
+      npmSavedAs: '已保存到{where}，npm 账号：{login}',
+      npmRemoved: '已删除保存的 npm 令牌。',
+      npmRemovedNothing: '没有可删除的令牌：当前用的是{source}。',
+      npmRemovedStill: '已删除保存的令牌，但还在用：{source}。',
+      npmHowTo: '怎么生成 npm 令牌',
+      npmHowTo1: '打开 https://www.npmjs.com/settings/（右上角头像 → Access Tokens）。',
+      npmHowTo2: 'Generate New Token：Permissions 选 Read and write，Packages 选 All packages，勾上 Bypass 2FA。',
+      npmHowTo3: '生成后复制 npm_ 开头的令牌，粘到上面的输入框里保存。令牌只显示一次。',
+      npmWhyNotChat: '不要把令牌粘进对话里：工具参数会留在会话记录中。',
+      npmPublishHint: '发布：对 AI 说「用 npm_publish 发布 <目录>」即可；插件会用这里保存的令牌跑 pnpm publish，临时 .npmrc 用完就删。',
     }
 
     /** 英文文案。 */
@@ -94,6 +121,33 @@ window.__ModuleLoader__.load({
       howTo2: 'classic: Generate new token (classic) with the repo scope; fine-grained: pick the repositories and grant Contents: Read and write.',
       howTo3: 'Copy the token right away (it is shown once) and paste it above.',
       whyNotChat: 'Do not paste the token into the chat: tool arguments are recorded in the session. If you already did, revoke it on GitHub and create a new one.',
+      npmTitle: 'npm publishing',
+      npmSubtitle: 'Publish packages to npm: the token lives in the local credential service, and the agent runs npm_publish with it. The token never enters the conversation.',
+      npmTokenLabel: 'npm access token',
+      npmTokenHint: 'On npmjs.com: avatar → Access Tokens → Generate New Token. Pick a Granular Access Token with Read and write, All packages, and Bypass 2FA checked.',
+      npmSave: 'Save and verify',
+      npmSaving: 'Verifying…',
+      npmAccount: 'npm account',
+      npmRegistry: 'registry',
+      npmSource: 'Token source',
+      npmReplace: 'Replace token',
+      npmRemove: 'Remove token',
+      npmConfirmRemove: 'Remove for sure?',
+      npmRefresh: 'Refresh',
+      npmConnected: 'Configured',
+      npmNotConnected: 'Not configured',
+      npmInvalid: 'Token rejected',
+      npmEmpty: 'Paste a token first.',
+      npmSavedAs: 'Saved to {where}. npm account: {login}',
+      npmRemoved: 'The stored npm token was removed.',
+      npmRemovedNothing: 'Nothing to remove: the token in use comes from {source}.',
+      npmRemovedStill: 'The stored token was removed, but the token in use remains: {source}.',
+      npmHowTo: 'How to create the npm token',
+      npmHowTo1: 'Open https://www.npmjs.com/settings/ (avatar → Access Tokens).',
+      npmHowTo2: 'Generate New Token: Read and write permissions, All packages, Bypass 2FA checked.',
+      npmHowTo3: 'Copy the npm_ token right away and paste it above.',
+      npmWhyNotChat: 'Do not paste the token into the chat: tool arguments are recorded in the session.',
+      npmPublishHint: 'To publish, ask the agent to run npm_publish for a directory; it uses the stored token, runs pnpm publish, and removes the temporary .npmrc right after.',
     }
 
     // 宿主设置页的 surface / 尺寸：卡片用 settings-card-fill，圆角 xl / md，小按钮 28px。
@@ -375,6 +429,213 @@ window.__ModuleLoader__.load({
       )
     }
 
+    /** npm 发布设置页：只管令牌，发布动作留给 npm_publish 工具。 */
+    function NpmPublishSection(props) {
+      const t = props.t
+      const [state, setState] = useState(undefined)
+      const [draft, setDraft] = useState('')
+      const [editing, setEditing] = useState(false)
+      const [confirming, setConfirming] = useState(false)
+      const [busy, setBusy] = useState('')
+      const [message, setMessage] = useState(undefined)
+
+      const load = React.useCallback(async () => {
+        setBusy(current => current || 'load')
+        try {
+          const response = await fetch(`${API}/npm/state`, { headers: { accept: 'application/json' } })
+          const body = await readJson(response)
+          if (!body.ok) throw new Error(body.error || `HTTP ${response.status}`)
+          setState(body.state)
+        } catch (error) {
+          setMessage({ tone: 'error', text: `${t('unknownError')}（${String(error?.message || error)}）` })
+        } finally {
+          setBusy('')
+        }
+      }, [t])
+
+      useEffect(() => {
+        void load()
+      }, [load])
+
+      async function submit(event) {
+        if (event && event.preventDefault) event.preventDefault()
+        const token = draft.trim()
+        if (!token) {
+          setMessage({ tone: 'error', text: t('npmEmpty') })
+          return
+        }
+        setBusy('save')
+        setMessage(undefined)
+        try {
+          const response = await fetch(`${API}/npm/token`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-github-api': '1', accept: 'application/json' },
+            body: JSON.stringify({ token }),
+          })
+          const body = await readJson(response)
+          if (!body.ok) throw new Error(body.error || `HTTP ${response.status}`)
+          setState(body.state)
+          setDraft('')
+          setEditing(false)
+          const where = body.state?.storedIn === '凭据服务' ? t('credentialStore') : (body.state?.storedIn || t('unknown'))
+          let text = t('npmSavedAs').replace('{where}', where).replace('{login}', body.state?.login || t('unknown'))
+          if (body.state?.warning) text += `\n${t('savedWarning').replace('{warning}', body.state.warning)}`
+          setMessage({ tone: 'ok', text })
+        } catch (error) {
+          const reason = String(error?.message || error)
+          const hint = /401|403/i.test(reason) ? ` —— ${t('tokenRejectedHint')}` : ''
+          setMessage({ tone: 'error', text: `${reason}${hint}` })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      async function remove() {
+        setBusy('remove')
+        setMessage(undefined)
+        try {
+          const response = await fetch(`${API}/npm/token/delete`, {
+            method: 'POST',
+            headers: { 'x-github-api': '1', accept: 'application/json' },
+          })
+          const body = await readJson(response)
+          if (!body.ok) throw new Error(body.error || `HTTP ${response.status}`)
+          setState(body.state)
+          setConfirming(false)
+          const removed = Array.isArray(body.state?.removed) ? body.state.removed : []
+          let text
+          if (!removed.length) text = t('npmRemovedNothing').replace('{source}', body.state?.source || t('unknown'))
+          else if (body.state?.configured) text = t('npmRemovedStill').replace('{source}', body.state.source)
+          else text = t('npmRemoved')
+          setMessage({ tone: removed.length ? 'ok' : 'error', text })
+        } catch (error) {
+          setMessage({ tone: 'error', text: String(error?.message || error) })
+        } finally {
+          setBusy('')
+        }
+      }
+
+      const configured = state?.configured === true
+      const broken = configured && Boolean(state?.error)
+      const loading = state === undefined
+      const showForm = !loading && (!configured || editing)
+      const removable = state?.sourceKind === 'credential' || state?.sourceKind === 'file'
+
+      const rows = []
+      if (configured && !broken) {
+        rows.push(['npmAccount', state.login || t('unknown')])
+        rows.push(['npmSource', state.source])
+        if (state.registry) rows.push(['npmRegistry', state.registry])
+      } else if (configured) {
+        rows.push(['npmSource', state.source])
+      }
+
+      return h(
+        'section',
+        { className: 'ghp' },
+        h('style', { key: 'ghp-style' }, CSS),
+        h(
+          'div',
+          { className: 'ghp-head' },
+          h('div', null, h('h2', { className: 'ghp-title' }, t('npmTitle')), h('p', { className: 'ghp-sub' }, t('npmSubtitle'))),
+          h(
+            'span',
+            { className: `ghp-badge${configured && !broken ? ' ok' : broken ? ' bad' : ''}` },
+            broken ? t('npmInvalid') : configured ? t('npmConnected') : t('npmNotConnected'),
+          ),
+        ),
+
+        loading ? h('p', { className: 'ghp-hint' }, t('loading')) : null,
+
+        configured
+          ? h(
+              'div',
+              { className: 'ghp-card' },
+              h(
+                'dl',
+                { className: 'ghp-kv' },
+                rows.map(([key, value]) => [h('dt', { key: `${key}-k` }, t(key)), h('dd', { key: `${key}-v` }, value)]),
+              ),
+              broken ? h('p', { className: 'ghp-note error' }, `${state.error} —— ${t('npmTokenHint')}`) : null,
+              h(
+                'div',
+                { className: 'ghp-actions' },
+                h(
+                  'button',
+                  { className: 'ghp-btn', type: 'button', onClick: () => { setEditing(true); setMessage(undefined) } },
+                  t('npmReplace'),
+                ),
+                h(
+                  'button',
+                  { className: 'ghp-btn quiet', type: 'button', disabled: busy !== '', onClick: () => void load() },
+                  t('npmRefresh'),
+                ),
+                removable
+                  ? confirming
+                    ? h(
+                        'button',
+                        { className: 'ghp-btn danger', type: 'button', disabled: busy !== '', onClick: () => void remove() },
+                        t('npmConfirmRemove'),
+                      )
+                    : h('button', { className: 'ghp-btn quiet', type: 'button', onClick: () => setConfirming(true) }, t('npmRemove'))
+                  : null,
+              ),
+            )
+          : null,
+
+        showForm
+          ? h(
+              'form',
+              { className: 'ghp-card', onSubmit: submit },
+              h('label', { className: 'ghp-label', htmlFor: 'ghp-npm-token' }, t('npmTokenLabel')),
+              h('input', {
+                id: 'ghp-npm-token',
+                className: 'ghp-input',
+                type: 'password',
+                value: draft,
+                autoComplete: 'off',
+                spellCheck: false,
+                placeholder: 'npm_…',
+                disabled: busy !== '',
+                onChange: event => setDraft(event.target.value),
+              }),
+              h('p', { className: 'ghp-hint' }, t('npmTokenHint')),
+              h(
+                'div',
+                { className: 'ghp-actions' },
+                h('button', { className: 'ghp-btn primary', type: 'submit', disabled: busy !== '' }, busy === 'save' ? t('npmSaving') : t('npmSave')),
+                configured
+                  ? h(
+                      'button',
+                      {
+                        className: 'ghp-btn quiet',
+                        type: 'button',
+                        onClick: () => { setEditing(false); setDraft(''); setMessage(undefined) },
+                      },
+                      t('cancel'),
+                    )
+                  : null,
+              ),
+            )
+          : null,
+
+        message ? h('p', { className: `ghp-note ${message.tone}`, role: 'status' }, message.text) : null,
+
+        h(
+          'div',
+          { className: 'ghp-help' },
+          h(
+            'details',
+            null,
+            h('summary', null, t('npmHowTo')),
+            h('ol', null, h('li', null, t('npmHowTo1')), h('li', null, t('npmHowTo2')), h('li', null, t('npmHowTo3'))),
+          ),
+          h('p', { className: 'ghp-hint' }, t('npmPublishHint')),
+          h('p', { className: 'ghp-warn' }, t('npmWhyNotChat')),
+        ),
+      )
+    }
+
     return {
       inject: ['slots'],
       apply(ctx) {
@@ -399,7 +660,8 @@ window.__ModuleLoader__.load({
           }
         }
 
-        const Section = props => h(GithubAccountSection, { ...props, t: translate })
+        const GithubSection = props => h(GithubAccountSection, { ...props, t: translate })
+        const NpmSection = props => h(NpmPublishSection, { ...props, t: translate })
 
         ctx.slots.inject('settings.section', () => ctx.slots.register(
           {
@@ -408,7 +670,17 @@ window.__ModuleLoader__.load({
             order: 40,
             label: () => translate('title'),
           },
-          Section,
+          GithubSection,
+        ))
+
+        ctx.slots.inject('settings.section', () => ctx.slots.register(
+          {
+            name: 'settings.section',
+            id: 'npm-publish',
+            order: 41,
+            label: () => translate('npmTitle'),
+          },
+          NpmSection,
         ))
       },
     }

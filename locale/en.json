@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "GitHub repositories",
-    "description": "Reads and writes files in your own GitHub repositories: files, branches, commits, new repositories, plus any other GitHub REST request. Add a personal access token once in Settings → GitHub account; the token stays on this machine and never enters the conversation."
+    "title": "GitHub and npm",
+    "description": "Reads and writes files in your own GitHub repositories with your personal token: files, branches, commits, new repositories, plus any other GitHub REST request. Also publishes local packages to npm. Both tokens stay in the local credential service and never enter the conversation."
   }
 }

@@ -22,9 +22,10 @@
  * @module github-api
  */
 
-import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 /** Loader 行 id / 数据目录名。 */
 export const name = 'github-api'
@@ -58,6 +59,19 @@ if (!/^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/.test(CREDENTIAL_KEY)) {
   throw new Error(`github-api: 凭据键 "${CREDENTIAL_KEY}" 必须是 <归属>/<名字>，两段都只能用小写字母、数字和连字符`)
 }
 
+/** npm 发布令牌的凭据记录：同一个归属，另一个名字。 */
+const NPM_CREDENTIAL_KEY = 'github-api/npm-token'
+
+if (!/^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/.test(NPM_CREDENTIAL_KEY)) {
+  throw new Error(`github-api: 凭据键 "${NPM_CREDENTIAL_KEY}" 必须是 <归属>/<名字>`)
+}
+
+/** npm 令牌也可以直接写进这个文件（一行，不要引号）。 */
+const NPM_TOKEN_FILE = join(DATA_DIR, 'npm-token')
+
+/** 发布命令的最长等待时间（毫秒）；pnpm 首次启动可能要一分钟上下。 */
+const PUBLISH_TIMEOUT_MS = 240_000
+
 /** 网页半边访问的三个接口，全部在这个前缀下面。 */
 const UI_PATH = '/plugins/github-api'
 
@@ -76,12 +90,13 @@ const MAX_BODY_BYTES = 8 * 1024
 /** 默认配置：装好什么都不改也能用（只是要先给个令牌）。 */
 export const DEFAULTS = Object.freeze({
   apiBase: 'https://api.github.com',
+  npmRegistry: 'https://registry.npmjs.org',
   token: '',
   defaultOwner: '',
   readOnly: false,
   allowEnvToken: true,
   timeoutMs: 30_000,
-  userAgent: 'dsh-github-api/1.0.4',
+  userAgent: 'dsh-github-api/1.1.0',
 })
 
 /** 合并默认值与配置，规整类型并收集问题。 */
@@ -95,6 +110,12 @@ export function normalize(source) {
     apiBase = DEFAULTS.apiBase
   }
 
+  let npmRegistry = String(merged.npmRegistry || DEFAULTS.npmRegistry).trim().replace(/\/+$/, '')
+  if (!/^https?:\/\//i.test(npmRegistry)) {
+    problems.push(`npmRegistry 要是 http(s) 地址，现在是 ${JSON.stringify(merged.npmRegistry)}，已退回 ${DEFAULTS.npmRegistry}`)
+    npmRegistry = DEFAULTS.npmRegistry
+  }
+
   const timeoutMs = Number(merged.timeoutMs)
   if (merged.timeoutMs !== undefined && !(Number.isFinite(timeoutMs) && timeoutMs >= 1000)) {
     problems.push(`timeoutMs 要是 ≥ 1000 的毫秒数，现在是 ${JSON.stringify(merged.timeoutMs)}，已退回 ${DEFAULTS.timeoutMs}`)
@@ -102,6 +123,7 @@ export function normalize(source) {
 
   return {
     apiBase,
+    npmRegistry,
     token: String(merged.token ?? '').trim(),
     defaultOwner: String(merged.defaultOwner ?? '').trim(),
     readOnly: merged.readOnly === true,
@@ -564,6 +586,301 @@ function createOperations(runtime, settings) {
 }
 
 // ---------------------------------------------------------------------------
+// npm 发布
+// ---------------------------------------------------------------------------
+
+/** 读 npm 令牌文件（含 .txt 别名），没有就返回 undefined。 */
+function readNpmTokenFile() {
+  for (const file of [NPM_TOKEN_FILE, `${NPM_TOKEN_FILE}.txt`]) {
+    try {
+      const value = readFileSync(file, 'utf8').trim()
+      if (value) return { file, value }
+    } catch {
+      // 没有这个文件很正常
+    }
+  }
+  return undefined
+}
+
+/** 把 npm 令牌写进数据目录（一行，0600）。 */
+function writeNpmTokenFile(token) {
+  mkdirSync(DATA_DIR, { recursive: true })
+  writeFileSync(NPM_TOKEN_FILE, `${token}\n`, { encoding: 'utf8', mode: 0o600 })
+  try {
+    chmodSync(NPM_TOKEN_FILE, 0o600)
+  } catch {
+    // Windows 上改了也不影响使用
+  }
+}
+
+/**
+ * 按优先级找 npm 令牌：凭据服务 → 环境变量 NPM_TOKEN → 令牌文件。
+ * 每次操作都重新解析，所以改完令牌下一句就生效。
+ */
+async function resolveNpmToken(ctx, settings) {
+  const credentials = credentialService(ctx)
+  if (credentials) {
+    try {
+      const record = await credentials.readRecord(NPM_CREDENTIAL_KEY)
+      const key = record?.kind === 'api-key' ? record.key : undefined
+      if (key && key.trim()) return { token: key.trim(), source: '已保存的凭据记录（设置里填的）', kind: 'credential' }
+    } catch {
+      // 凭据服务不可用就继续看后面的来源
+    }
+  }
+
+  if (settings.allowEnvToken) {
+    const value = process.env.NPM_TOKEN
+    if (value && value.trim()) return { token: value.trim(), source: '环境变量 NPM_TOKEN', kind: 'env' }
+  }
+
+  const fromFile = readNpmTokenFile()
+  if (fromFile) return { token: fromFile.value, source: `令牌文件 ${fromFile.file}`, kind: 'file' }
+
+  return { token: '', source: '还没有配置', kind: 'none' }
+}
+
+/** npm 接口失败时的说明。和 GitHub 分开写：这里的 404/403 含义不一样。 */
+function npmFailureText(result) {
+  const lines = [`请求失败：HTTP ${result.status}${result.statusText ? ` ${result.statusText}` : ''}（${result.method} ${result.url}）`]
+  if (result.json?.message) lines.push(`npm 的原话：${result.json.message}`)
+  if (result.status === 401) lines.push('令牌无效或已过期：去 npm 网站重新生成一个，再点「保存并验证」。')
+  if (result.status === 403) lines.push('令牌没被接受：Granular Access Token 需要 Read and write 权限，并勾上 Bypass 2FA。')
+  return lines.join('\n')
+}
+
+/** 用 npm registry 的地址发一次请求（复用 GitHub 那套 fetch 封装）。 */
+function npmRequest(settings, token, options) {
+  return request({ ...settings, apiBase: settings.npmRegistry }, token, options)
+}
+
+/**
+ * 找能执行 publish 的运行时：优先 DSH 自带的 node + pnpm，
+ * 其次 PATH 里的 pnpm。返回候选列表，调用方按顺序试到第一个能启动的。
+ */
+function publishCandidates() {
+  const list = []
+  const windows = process.platform === 'win32'
+  const home = process.env.DSH_HOME || join(homedir(), '.dsh')
+  const runtimes = join(home, 'dsh-runtimes')
+  try {
+    for (const entry of readdirSync(runtimes, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const deps = join(runtimes, entry.name, 'dependencies')
+      const node = join(deps, 'node', 'bin', windows ? 'node.exe' : 'node')
+      const pnpm = join(deps, 'pnpm', 'bin', 'pnpm.mjs')
+      if (existsSync(node) && existsSync(pnpm)) list.push({ command: node, prefix: [pnpm], label: 'DSH 自带的 pnpm' })
+    }
+  } catch {
+    // 没有 dsh-runtimes 目录就只看 PATH
+  }
+  list.push({ command: windows ? 'pnpm.cmd' : 'pnpm', prefix: [], label: 'PATH 里的 pnpm', shell: windows })
+  return list
+}
+
+/** 起一个子进程跑 pnpm publish，收集输出；超时就杀掉。 */
+function runPublisher(candidate, options) {
+  const args = [...candidate.prefix, 'publish', '--no-git-checks', '--access', options.access]
+  if (options.tag) args.push('--tag', options.tag)
+  if (options.dryRun) args.push('--dry-run')
+  return new Promise((resolvePromise, rejectPromise) => {
+    let child
+    try {
+      child = spawn(candidate.command, args, {
+        cwd: options.dir,
+        env: { ...process.env, NPM_CONFIG_USERCONFIG: options.rcPath, CI: '1' },
+        shell: candidate.shell === true,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch (error) {
+      rejectPromise(error)
+      return
+    }
+    let output = ''
+    const collect = chunk => {
+      output = (output + String(chunk)).slice(-120_000)
+    }
+    child.stdout?.on('data', collect)
+    child.stderr?.on('data', collect)
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL')
+      } catch {
+        // 已经退出了
+      }
+    }, PUBLISH_TIMEOUT_MS)
+    child.on('error', error => {
+      clearTimeout(timer)
+      rejectPromise(error)
+    })
+    child.on('close', code => {
+      clearTimeout(timer)
+      resolvePromise({ code, output })
+    })
+  })
+}
+
+/** npm 令牌的状态 / 保存 / 删除 / 发布。 */
+function createNpmOperations(ctx, settings) {
+  /** 令牌来源、账号；有令牌就顺手 whoami 一下。 */
+  async function state() {
+    const resolved = await resolveNpmToken(ctx, settings)
+    const base = {
+      configured: Boolean(resolved.token),
+      source: resolved.source,
+      sourceKind: resolved.kind,
+      registry: settings.npmRegistry,
+    }
+    if (!resolved.token) return base
+    try {
+      const result = await npmRequest(settings, resolved.token, { path: '/-/whoami' })
+      if (!result.ok) return { ...base, configured: false, error: npmFailureText(result) }
+      return { ...base, configured: true, login: result.json?.username }
+    } catch (error) {
+      return { ...base, configured: false, error: `连不上 ${settings.npmRegistry}：${error?.message || error}` }
+    }
+  }
+
+  /** 验证并保存令牌；验证失败不写任何东西。 */
+  async function save(token) {
+    const value = String(token ?? '').trim()
+    if (!value) throw new Error('令牌是空的。')
+
+    const verified = await npmRequest(settings, value, { path: '/-/whoami' })
+    if (!verified.ok) throw new Error(`令牌验证失败：${npmFailureText(verified)}`)
+    const login = verified.json?.username
+
+    const credentials = credentialService(ctx)
+    let storedIn = ''
+    let warning = ''
+    if (credentials) {
+      try {
+        await credentials.modifyRecord(NPM_CREDENTIAL_KEY, async () => ({ kind: 'api-key', key: value }))
+        storedIn = '凭据服务'
+      } catch (error) {
+        warning = `凭据服务保存失败（${error?.message || error}），改存令牌文件。`
+      }
+    }
+    if (!storedIn) {
+      writeNpmTokenFile(value)
+      storedIn = `令牌文件 ${NPM_TOKEN_FILE}`
+    }
+
+    const after = await state()
+    return { ...after, login: login ?? after.login, storedIn, warning: warning || undefined }
+  }
+
+  /** 删除保存的 npm 令牌（凭据记录 + 令牌文件），环境变量不动。 */
+  async function forget() {
+    const removed = []
+    const credentials = credentialService(ctx)
+    if (credentials) {
+      try {
+        await credentials.deleteRecord(NPM_CREDENTIAL_KEY)
+        removed.push('凭据服务里的记录')
+      } catch {
+        // 没有记录或删不掉都不影响后面
+      }
+    }
+    for (const file of [NPM_TOKEN_FILE, `${NPM_TOKEN_FILE}.txt`]) {
+      if (!existsSync(file)) continue
+      try {
+        unlinkSync(file)
+        removed.push(file)
+      } catch {
+        // 删不掉就让状态回报剩下的来源
+      }
+    }
+    const after = await state()
+    return { ...after, removed }
+  }
+
+  /** 在 dir 里跑一次 pnpm publish，然后去 registry 确认版本真的上线。 */
+  async function publish(args) {
+    const dir = resolve(String(args.dir || '').trim() || '.')
+    const manifestPath = join(dir, 'package.json')
+    if (!existsSync(manifestPath)) throw new Error(`找不到 ${manifestPath}：dir 要指向含 package.json 的包目录。`)
+    let manifest
+    try {
+      manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    } catch (error) {
+      throw new Error(`${manifestPath} 不是合法 JSON：${error?.message || error}`)
+    }
+    const packageName = String(manifest.name || '').trim()
+    const version = String(manifest.version || '').trim()
+    if (!packageName || !version) throw new Error('package.json 里缺少 name 或 version。')
+
+    const resolved = await resolveNpmToken(ctx, settings)
+    if (!resolved.token) throw new Error('发布需要 npm 令牌：到「设置 → npm 发布」填一个，或者用 npm_publish action="save" 存一个。')
+
+    const access = args.access === 'restricted' ? 'restricted' : 'public'
+    const tag = String(args.tag || '').trim()
+    const dryRun = args.dryRun === true
+    const rcPath = join(DATA_DIR, `.npmrc-${process.pid}-${Date.now()}`)
+    mkdirSync(DATA_DIR, { recursive: true })
+    const registryHost = new URL(settings.npmRegistry).host
+    writeFileSync(rcPath, `registry=${settings.npmRegistry}\n//${registryHost}/:_authToken=${resolved.token}\n`, { encoding: 'utf8', mode: 0o600 })
+    try {
+      chmodSync(rcPath, 0o600)
+    } catch {
+      // Windows 上改了也不影响使用
+    }
+
+    let attempt
+    let lastError
+    try {
+      for (const candidate of publishCandidates()) {
+        try {
+          attempt = await runPublisher(candidate, { dir, rcPath, tag, access, dryRun })
+          attempt.label = candidate.label
+          break
+        } catch (error) {
+          if (error?.code !== 'ENOENT') throw error
+          lastError = error
+        }
+      }
+    } finally {
+      try {
+        unlinkSync(rcPath)
+      } catch {
+        // 临时文件删不掉不影响结果
+      }
+    }
+    if (!attempt) throw new Error(`找不到 pnpm：${lastError?.message || 'PATH 里没有 pnpm，DSH 运行时里也没有'}`)
+
+    const result = {
+      package: packageName,
+      version,
+      tag: tag || 'latest',
+      access,
+      dryRun,
+      publisher: attempt.label,
+      code: attempt.code,
+      output: bound(attempt.output.trim() || '（没有输出）', 4000),
+    }
+    if (attempt.code !== 0) return result
+    if (dryRun) return result
+
+    try {
+      const verify = await npmRequest(settings, resolved.token, {
+        path: `/${encodeURIComponent(packageName)}`,
+        query: { cachebust: String(Date.now()) },
+      })
+      if (verify.ok) {
+        result.latest = verify.json?.['dist-tags']?.latest
+        result.published = Boolean(verify.json?.versions?.[version])
+      }
+    } catch {
+      // 发布成功但核对失败时不要谎报失败
+    }
+    return result
+  }
+
+  return { state, save, forget, publish }
+}
+
+// ---------------------------------------------------------------------------
 // 给网页半边用的 HTTP 接口
 // ---------------------------------------------------------------------------
 
@@ -648,8 +965,9 @@ function blocked(req, res, method) {
  * 就绪后再注册；服务始终不出现的 profile 里这段就永远不执行，四个工具照常可用。
  * @param ctx 插件上下文。
  * @param operations 共用的令牌操作。
+ * @param npmOperations npm 令牌和发布操作。
  */
-function registerWebRoutes(ctx, operations) {
+function registerWebRoutes(ctx, operations, npmOperations) {
   /** 服务就绪后执行一次；注册挂在注入上下文上，服务下线时自动回收。 */
   const attach = webCtx => {
     let server
@@ -689,6 +1007,44 @@ function registerWebRoutes(ctx, operations) {
         .catch(error => sendJson(res, 500, { ok: false, error: error?.message || String(error) }))
     })
 
+    route('/npm/state', (req, res) => {
+      if (blocked(req, res, 'GET')) return
+      npmOperations.state()
+        .then(state => sendJson(res, 200, { ok: true, state }))
+        .catch(error => sendJson(res, 500, { ok: false, error: error?.message || String(error) }))
+    })
+
+    route('/npm/token', (req, res) => {
+      if (blocked(req, res, 'POST')) return
+      readJsonBody(req)
+        .then(body => {
+          if (typeof body.token !== 'string') throw new Error('缺少 token 字段')
+          return npmOperations.save(body.token)
+        })
+        .then(state => sendJson(res, 200, { ok: true, state }))
+        .catch(error => sendJson(res, 400, { ok: false, error: error?.message || String(error) }))
+    })
+
+    route('/npm/token/delete', (req, res) => {
+      if (blocked(req, res, 'POST')) return
+      npmOperations.forget()
+        .then(state => sendJson(res, 200, { ok: true, state }))
+        .catch(error => sendJson(res, 500, { ok: false, error: error?.message || String(error) }))
+    })
+
+    route('/npm/publish', (req, res) => {
+      if (blocked(req, res, 'POST')) return
+      readJsonBody(req)
+        .then(body => npmOperations.publish({
+          dir: body.dir,
+          tag: body.tag,
+          access: body.access,
+          dryRun: body.dryRun === true,
+        }))
+        .then(result => sendJson(res, 200, { ok: result.code === 0, result }))
+        .catch(error => sendJson(res, 400, { ok: false, error: error?.message || String(error) }))
+    })
+
     console.log(`[${name}] 设置页接口已就绪：${UI_PATH}/*`)
   }
 
@@ -708,8 +1064,8 @@ function registerWebRoutes(ctx, operations) {
 // 工具
 // ---------------------------------------------------------------------------
 
-/** 4 个工具的定义。 */
-function createTools(runtime, operations) {
+/** 5 个工具的定义。 */
+function createTools(runtime, operations, npmOperations) {
   const settings = runtime.settings
 
   /** 发请求，不判断 HTTP 状态。 */
@@ -1174,6 +1530,80 @@ function createTools(runtime, operations) {
     return lines.join('\n')
   }
 
+  // ---------- npm_publish ----------
+
+  /** npm 令牌状态。 */
+  async function npmStatus() {
+    const state = await npmOperations.state()
+    const lines = []
+    if (!state.configured) {
+      lines.push('还没有配置 npm 令牌 —— 发布到 npm 需要它，查状态不受影响。')
+      lines.push('')
+      lines.push('配法：在 DSH 里点「设置 → npm 发布」，把 npm 令牌粘进去；或者 npm_publish action="save" path="<令牌文件路径>"。')
+      if (state.error) lines.push(`当前令牌验证失败：${state.error}`)
+    } else {
+      lines.push(`npm 账号：${state.login || '未知'}`)
+      lines.push(`令牌来源：${state.source}`)
+    }
+    lines.push(`registry：${state.registry}`)
+    lines.push(`令牌文件（可选）：${NPM_TOKEN_FILE}`)
+    return lines.join('\n')
+  }
+
+  /** 保存 npm 令牌；path 优先，令牌不进对话。 */
+  async function npmSave(args) {
+    let token = args.token
+    let file
+    if (args.path) {
+      file = resolve(String(args.path))
+      token = readFileSync(file, 'utf8')
+    }
+    const state = await npmOperations.save(token)
+    if (args.removeFileAfterSave === true && file) {
+      try {
+        unlinkSync(file)
+      } catch {
+        // 删不掉也不影响令牌已经保存
+      }
+    }
+    return [
+      `已验证并保存：${state.login || '未知账号'}`,
+      `存到：${state.storedIn}`,
+      ...(state.warning ? [`注意：${state.warning}`] : []),
+    ].join('\n')
+  }
+
+  /** 删除保存的 npm 令牌。 */
+  async function npmForget() {
+    const state = await npmOperations.forget()
+    const removed = Array.isArray(state.removed) ? state.removed : []
+    if (!removed.length) return `没有可删除的 npm 令牌（当前：${state.source}）。`
+    return `已删除：${removed.join('、')}${state.configured ? `；不过还在用：${state.source}` : ''}`
+  }
+
+  /** 发布并汇报结果。 */
+  async function npmPublish(args) {
+    const result = await npmOperations.publish(args)
+    const lines = [
+      `${result.dryRun ? '试运行' : '发布'}：${result.package}@${result.version}`,
+      `目录：${resolve(String(args.dir || '.'))}`,
+      `registry：${settings.npmRegistry}`,
+      `执行器：${result.publisher}`,
+      result.tag !== 'latest' ? `标签：${result.tag}` : null,
+      '',
+      result.output,
+    ].filter(value => value !== null)
+    if (result.code !== 0) {
+      lines.unshift(`pnpm 退出码 ${result.code}，这次发布没有成功。`)
+      return lines.join('\n')
+    }
+    lines.push('')
+    if (result.dryRun) lines.push('试运行通过：没有真的上传。')
+    else if (result.published) lines.push(`已在 registry 上确认：${result.package}@${result.version}（latest：${result.latest}）。`)
+    else lines.push(`命令成功，但 registry 上暂时没查到 ${result.version}：npm 有时要缓存几分钟，稍后再看包页。`)
+    return lines.join('\n')
+  }
+
   return [
     {
       name: 'github_auth',
@@ -1422,11 +1852,72 @@ function createTools(runtime, operations) {
         return rawRequest(args, exec.signal)
       },
     },
+
+    {
+      name: 'npm_publish',
+      description:
+        'Manage the npm token this plugin keeps for publishing, and publish a local package directory to the npm registry. '
+        + 'action "status" (default) reports the stored token and the npm account; "save" validates a token read from a file '
+        + '(preferred, keeps it out of the transcript) or given inline and stores it; "forget" deletes it; "publish" runs '
+        + 'pnpm publish in dir with the stored token, removes the temporary .npmrc right after, then checks the registry. '
+        + 'The token is never returned.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['status', 'save', 'forget', 'publish'],
+            description: 'status: report the stored token and npm account (default). save: store a token. forget: delete it. publish: publish a package directory.',
+          },
+          path: {
+            type: 'string',
+            description: 'save: file whose whole content is the token. Preferred over token; the token never enters the transcript.',
+          },
+          token: {
+            type: 'string',
+            description: 'save: the token text itself. Only when a file is impossible; tool arguments are kept in the session transcript.',
+          },
+          removeFileAfterSave: {
+            type: 'boolean',
+            description: 'save with path: delete that file once the token is stored. Defaults to false.',
+          },
+          dir: {
+            type: 'string',
+            description: 'publish: package directory containing package.json.',
+          },
+          tag: {
+            type: 'string',
+            description: 'publish: dist-tag to publish under. Defaults to latest.',
+          },
+          access: {
+            type: 'string',
+            enum: ['public', 'restricted'],
+            description: 'publish: npm access for the package. Defaults to public.',
+          },
+          dryRun: {
+            type: 'boolean',
+            description: 'publish: pass --dry-run so pnpm lists what it would publish and uploads nothing.',
+          },
+        },
+      },
+      output: {
+        schema: { type: 'string' },
+        render: (_args, value) => [{ type: 'text', text: value }],
+      },
+      timeoutMs: 300_000,
+      execute(args) {
+        const action = String(args.action || 'status')
+        if (action === 'save') return npmSave(args)
+        if (action === 'forget') return npmForget()
+        if (action === 'publish') return npmPublish(args)
+        return npmStatus()
+      },
+    },
   ]
 }
 
 /**
- * 注册 4 个工具和网页接口。
+ * 注册 5 个工具和网页接口。
  * @param ctx cordis 插件上下文。
  * @param config cordis.patch.yml 里这一行的 `config`。
  */
@@ -1434,6 +1925,7 @@ export function apply(ctx, config) {
   const settings = normalize(config)
   const runtime = createRuntime(ctx, settings)
   const operations = createOperations(runtime, settings)
+  const npmOperations = createNpmOperations(ctx, settings)
 
   // 先把数据目录建出来：想直接往 token 文件里写令牌的人不用再自己建文件夹。
   try {
@@ -1442,11 +1934,11 @@ export function apply(ctx, config) {
     console.log(`[${name}] 建数据目录失败：${error?.message || error}`)
   }
 
-  for (const definition of createTools(runtime, operations)) {
+  for (const definition of createTools(runtime, operations, npmOperations)) {
     ctx.effect(() => ctx.tools.register(definition))
   }
 
-  registerWebRoutes(ctx, operations)
+  registerWebRoutes(ctx, operations, npmOperations)
 
   console.log(`[${name}] 已启用，API ${settings.apiBase}${settings.readOnly ? '（只读模式）' : ''}`)
   for (const problem of settings.problems) console.log(`[${name}] 配置有问题：${problem}`)
