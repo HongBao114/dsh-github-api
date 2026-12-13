@@ -14,17 +14,18 @@
 
 ## 安装
 
-在 DSH 里打开 **设置 → 插件 → 添加插件**，填：
+在 DSH 里打开 **设置 → 插件 → 添加插件**，填下面任意一个：
 
 ```
-github:HongBao114/dsh-github-api
+dsh-github-api                    # 从 npm 装（1.0.2 起）
+github:HongBao114/dsh-github-api  # 从 GitHub 直接装
 ```
 
-也可以让 agent 调用 `plugin_manager`：`action: install_bundle`、`target: github:HongBao114/dsh-github-api`。
+也可以让 agent 调用 `plugin_manager`：`action: install_bundle`、`target: dsh-github-api`。
 
 装好即用，不需要额外安装任何东西。
 
-> npm 渠道待发布（包名 `dsh-github-api`），发布后这里会补上 `dsh-github-api` 的安装方式。
+> npm 包地址：<https://www.npmjs.com/package/dsh-github-api>。
 
 ## 第一次使用：填令牌
 
@@ -103,7 +104,7 @@ icon.svg          插件图标
 
 ## 更新日志
 
-- **1.0.2**：修复 1.0.1 把令牌写进凭据服务时用了不带 `<归属>/<名字>` 的旧键（`github-repos`），导致**下次启动 DSH 读凭据文件失败、应用打不开**的问题；升级后到「设置 → GitHub 账号」重新填一次令牌即可。另外在加载时就校验凭据键格式，再写错会报错而不是把应用带崩。
+- **1.0.2**：修复 1.0.1 把令牌写进凭据服务时用了不带 `<归属>/<名字>` 的旧键（`github-repos`），导致**下次启动 DSH 读凭据文件失败、应用打不开**的问题；升级后到「设置 → GitHub 账号」重新填一次令牌即可。另外在加载时就校验凭据键格式，再写错会报错而不是把应用带崩。这一版也是首次发布到 npm（`dsh-github-api@1.0.2`）。
 - **1.0.1**：改名为 `dsh-github-api`（原名 `dsh-github-repos` 与本生态另一个插件重名）；修复设置页主按钮悬停变白。
 - **1.0.0**：首个版本。
 
