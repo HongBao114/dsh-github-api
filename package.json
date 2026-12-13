@@ -2,7 +2,7 @@
   "name": "dsh-github-api",
   "version": "1.0.3",
   "type": "module",
-  "description": "Reads and writes GitHub repository content as your own account through GitHub REST API tools, with a token settings page.",
+  "description": "DeepSeek Harness plugin: use your own GitHub token to read and write repository files, list repositories, branches and commits, create repositories, and send any GitHub REST request — with a settings page that keeps the token on this machine.",
   "license": "MIT",
   "author": "HongBao114",
   "repository": {
@@ -15,8 +15,10 @@
   },
   "keywords": [
     "dsh",
+    "deepseek",
     "deepseek-harness",
     "dsh-plugin",
+    "cordis",
     "github",
     "git",
     "repository"
