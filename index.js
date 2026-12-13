@@ -81,7 +81,7 @@ export const DEFAULTS = Object.freeze({
   readOnly: false,
   allowEnvToken: true,
   timeoutMs: 30_000,
-  userAgent: 'dsh-github-api/1.0.3',
+  userAgent: 'dsh-github-api/1.0.4',
 })
 
 /** 合并默认值与配置，规整类型并收集问题。 */
@@ -289,8 +289,11 @@ export function failureText(result, token) {
   if (!token && [401, 403, 404].includes(result.status)) {
     lines.push('现在没有 GitHub 令牌：私有仓库和任何写操作都要令牌。先跑一次 github_auth，或者到「设置 → GitHub 账号」填一个。')
   }
-  if (token && [403, 404].includes(result.status)) {
+  if (token && result.status === 403) {
     lines.push('令牌是有的，所以大概率是权限不够：classic 令牌要勾 repo；fine-grained 令牌要在目标仓库上给 Contents 的 Read and write（要建仓库再给 Administration）。')
+  }
+  if (token && result.status === 404) {
+    lines.push('404 多半是仓库、分支或路径写错了；地址没错的话，也可能是这个令牌看不到该私有仓库。')
   }
   if (result.status === 401) lines.push('令牌可能过期或被撤销了，用 github_auth 重新保存一个，或者在「设置 → GitHub 账号」里换一个。')
   if (result.status === 403 && /rate limit/i.test(result.json?.message || '')) lines.push(rateLine(result.headers))
@@ -1154,10 +1157,15 @@ function createTools(runtime, operations) {
     ensureOk(result, resolved.token)
 
     const lines = [`HTTP ${result.status} · ${method} ${path}`]
-    if (args.raw === true || result.json === undefined) {
-      lines.push('', bound(result.text || '（空响应）'))
-    } else {
-      lines.push('', bound(JSON.stringify(result.json, null, 2)))
+    const text = args.raw === true || result.json === undefined
+      ? (result.text || '（空响应）')
+      : JSON.stringify(result.json, null, 2)
+    const limit = clampNumber(args.maxChars, MAX_OUTPUT_CHARS, 1, HARD_MAX_CHARS)
+    const offset = clampNumber(args.offset, 0, 0, Number.MAX_SAFE_INTEGER)
+    const rest = text.slice(offset)
+    lines.push('', rest.slice(0, limit))
+    if (offset + limit < text.length) {
+      lines.push('', `…还没读完：用 offset=${offset + limit} 接着读（全文 ${text.length} 个字符）。`)
     }
     const hint = nextPageHint(result.headers)
     if (hint) lines.push('', hint)
@@ -1393,6 +1401,14 @@ function createTools(runtime, operations) {
           raw: {
             type: 'boolean',
             description: 'Return the body text instead of parsed JSON. Defaults to false.',
+          },
+          maxChars: {
+            type: 'integer',
+            description: 'Characters to return, up to 60000. Defaults to 16000.',
+          },
+          offset: {
+            type: 'integer',
+            description: 'Character offset to start at when the response is longer than maxChars. Defaults to 0.',
           },
         },
         required: ['path'],
