@@ -72,7 +72,7 @@ github:HongBao114/dsh-github-api
 | `allowEnvToken` | 布尔 | `true` | 是否读 `GITHUB_TOKEN` / `GH_TOKEN` |
 | `apiBase` | 字符串 | `https://api.github.com` | GitHub 企业版改成 `https://<域名>/api/v3` |
 | `timeoutMs` | 数字 | `30000` | 单次请求超时（毫秒，1000–120000） |
-| `userAgent` | 字符串 | `dsh-github-api/1.0.1` | 请求里的 User-Agent |
+| `userAgent` | 字符串 | `dsh-github-api/1.0.2` | 请求里的 User-Agent |
 
 ## 行为与限制
 
@@ -100,6 +100,12 @@ icon.svg          插件图标
 ```
 
 没有构建步骤：改完直接用 `link:` 装本地目录调试。宿主代码改动需要重载插件（禁用再启用），网页半边改动刷新页面即可。
+
+## 更新日志
+
+- **1.0.2**：修复 1.0.1 把令牌写进凭据服务时用了不带 `<归属>/<名字>` 的旧键（`github-repos`），导致**下次启动 DSH 读凭据文件失败、应用打不开**的问题；升级后到「设置 → GitHub 账号」重新填一次令牌即可。另外在加载时就校验凭据键格式，再写错会报错而不是把应用带崩。
+- **1.0.1**：改名为 `dsh-github-api`（原名 `dsh-github-repos` 与本生态另一个插件重名）；修复设置页主按钮悬停变白。
+- **1.0.0**：首个版本。
 
 ## 许可证
 

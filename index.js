@@ -44,8 +44,19 @@ const TOKEN_FILE_ALIAS = `${TOKEN_FILE}.txt`
 /** 记住上次认证成功的账号名，下次省一次请求。 */
 const ACCOUNT_FILE = join(DATA_DIR, 'account.json')
 
-/** 凭据服务里这条记录的名字。这是稳定的存储键：改包名也不要改它，否则已保存的令牌会失联。 */
-const CREDENTIAL_KEY = 'github-repos'
+/**
+ * 凭据服务里这条记录的地址，格式必须是 `<数据归属>/<名字>`。
+ * 凭据服务在**启动时**解析整个文件，key 不合格式会让 DSH 起不来
+ * （这是 1.0.1 那次崩溃的原因：那时写的是不带斜杠的 `github-repos`）。
+ * 归属用插件短名 `github-api`，和 `llm-pi-ai`、`client-connection` 的写法一致。
+ */
+const CREDENTIAL_KEY = 'github-api/token'
+
+// 两段都必须是 `[a-z][a-z0-9-]*`（凭据服务启动时按这个格式解析整个文件）。
+// 写错的话下次启动 DSH 会因为读不了凭据文件而起不来，所以在加载时就拦住。
+if (!/^[a-z][a-z0-9-]*\/[a-z][a-z0-9-]*$/.test(CREDENTIAL_KEY)) {
+  throw new Error(`github-api: 凭据键 "${CREDENTIAL_KEY}" 必须是 <归属>/<名字>，两段都只能用小写字母、数字和连字符`)
+}
 
 /** 网页半边访问的三个接口，全部在这个前缀下面。 */
 const UI_PATH = '/plugins/github-api'
@@ -70,7 +81,7 @@ export const DEFAULTS = Object.freeze({
   readOnly: false,
   allowEnvToken: true,
   timeoutMs: 30_000,
-  userAgent: 'dsh-github-api/1.0.1',
+  userAgent: 'dsh-github-api/1.0.2',
 })
 
 /** 合并默认值与配置，规整类型并收集问题。 */
