@@ -1,8 +1,8 @@
 {
   "name": "dsh-github-api",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "type": "module",
-  "description": "DeepSeek Harness plugin: use your own GitHub token to read and write repository files, list repositories, branches and commits, create repositories, and send any GitHub REST request, plus a settings page that keeps your GitHub and npm tokens on this machine and publishes packages to npm.",
+  "description": "DeepSeek Harness plugin: read and write GitHub repository files, browse repos, branches and commits, create repositories, call any GitHub REST API, and publish packages to npm. Tokens stay on this machine.",
   "license": "MIT",
   "author": "HongBao114",
   "repository": {

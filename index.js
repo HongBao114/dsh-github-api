@@ -96,7 +96,7 @@ export const DEFAULTS = Object.freeze({
   readOnly: false,
   allowEnvToken: true,
   timeoutMs: 30_000,
-  userAgent: 'dsh-github-api/1.1.1',
+  userAgent: 'dsh-github-api/1.1.2',
 })
 
 /** 合并默认值与配置，规整类型并收集问题。 */

@@ -4,6 +4,8 @@
 
 让 DeepSeek Harness 里的模型用**你自己 GitHub 账号的令牌**读写仓库内容：看仓库、看分支和提交、读文件、写文件、删文件、建仓库，以及发任意 GitHub REST 请求（issue、PR、release、workflow……）。它也能把本地包**发布到 npm**。
 
+npm：<https://www.npmjs.com/package/dsh-github-api> · 发布记录：<https://github.com/HongBao114/dsh-github-api/releases>
+
 写文件就是一次 commit，删文件也是一次 commit，和你在网页上手动改没区别，提交记录里看得见。
 
 *English: A DeepSeek Harness plugin that gives the agent GitHub repository tools (read/write/delete files, list repos, branches, commits, create repositories, raw REST calls) using your own personal access token, configured from a settings page. It also publishes local packages to npm with a stored npm token.*
@@ -17,7 +19,7 @@
 在 DSH 里打开 **设置 → 插件 → 添加插件**，填下面任意一个：
 
 ```
-dsh-github-api                    # 从 npm 装（1.0.2 起）
+dsh-github-api                    # 从 npm 装（推荐）
 github:HongBao114/dsh-github-api  # 从 GitHub 直接装
 ```
 
@@ -88,13 +90,14 @@ npm 令牌怎么做：npm 网站 → 头像 → **Access Tokens** → Generate N
 | `apiBase` | 字符串 | `https://api.github.com` | GitHub 企业版改成 `https://<域名>/api/v3` |
 | `timeoutMs` | 数字 | `30000` | 单次请求超时（毫秒，1000–120000） |
 | `npmRegistry` | 字符串 | `https://registry.npmjs.org` | npm 发布用的 registry |
-| `userAgent` | 字符串 | `dsh-github-api/1.1.1` | 请求里的 User-Agent |
+| `userAgent` | 字符串 | `dsh-github-api/1.1.2` | 请求里的 User-Agent |
 
 ## 行为与限制
 
 - 一次只改一个文件（contents 接口）。要一次提交改多个文件，用 `github_request` 走 Git Data 接口自己拼 tree。
 - `write` 不用先读：插件自己查当前文件的 sha，有就更新、没有就新建。要是你先传了 `sha`，文件在这期间被别人改过就会失败（409），不会悄悄覆盖。
-- 超过 1 MB 的文件 contents 接口不返回内容，只能拿到大小和 sha；要抓正文用 `github_request` 加 `accept="application/vnd.github.raw"`。
+- 超过 1 MB 的文件 contents 接口不返回内容，只能拿到大小和 sha；要抓正文用 `github_request` 加 `accept="application/vnd.github.raw"`，长响应再用 `maxChars` / `offset` 分段读。
+- `github_request` 的返回默认截断在 16000 字符；用 `maxChars`（最多 60000）和 `offset` 可以接着往下读。
 - 二进制文件（含 NUL 字节）不返回内容，避免把乱码塞进对话；确要写就 `encoding="base64"`。
 - `delete` 不能删目录，只能逐个文件删。
 - 只走 HTTPS 请求，不 clone、不跑 git 命令、不碰本地磁盘上的仓库。
@@ -120,6 +123,7 @@ icon.svg          插件图标
 
 ## 更新日志
 
+- **1.1.2**：包描述缩短到 255 字符以内（npm 会把更长的描述截断，之前断在半个单词上）；README 同步更新。
 - **1.1.1**：没有功能改动；在 DSH 0.4.1-alpha.1 上重新验证了全部工具和设置页，并把兼容性说明补到 0.4.x。
 - **1.1.0**：新增 npm 发布。设置页多了「npm 发布」区块（保存 / 验证 / 删除 npm 令牌），新增 `npm_publish` 工具（`status` / `save` / `forget` / `publish`）：发布时在包目录里跑 DSH 自带的 pnpm，令牌写进临时 `.npmrc`、用完即删，令牌不进对话。
 - **1.0.4**：`github_request` 新增 `maxChars` / `offset`，长响应可以分段读（以前固定截断在 16000 字符，且没有续读入口）。修正 404 的错误提示：以前 404 也会说「大概率是权限不够」，现在只有 403 才提示权限，404 改为提示检查仓库、分支和路径。
