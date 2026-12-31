@@ -1595,6 +1595,14 @@ function createTools(runtime, operations, npmOperations) {
     ].filter(value => value !== null)
     if (result.code !== 0) {
       lines.unshift(`pnpm 退出码 ${result.code}，这次发布没有成功。`)
+      const output = String(result.output || '')
+      if (/bypass 2fa|two-factor authentication/i.test(output)) {
+        lines.push('', '这个 npm 令牌没勾「Bypass 2FA」：到 npm 网站重新生成一个 Granular Access Token，勾上 Bypass 2FA 再保存。')
+      } else if (/ENEEDAUTH|E401|401 Unauthorized/i.test(output)) {
+        lines.push('', 'npm 令牌无效或过期：到「设置 → npm 发布」重新保存一个。')
+      } else if (/EPUBLISHCONFLICT|previously published/i.test(output)) {
+        lines.push('', '这个版本号已经发布过了：先升 package.json 里的 version 再发。')
+      }
       return lines.join('\n')
     }
     lines.push('')
