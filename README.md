@@ -88,7 +88,7 @@ npm 令牌怎么做：npm 网站 → 头像 → **Access Tokens** → Generate N
 | `apiBase` | 字符串 | `https://api.github.com` | GitHub 企业版改成 `https://<域名>/api/v3` |
 | `timeoutMs` | 数字 | `30000` | 单次请求超时（毫秒，1000–120000） |
 | `npmRegistry` | 字符串 | `https://registry.npmjs.org` | npm 发布用的 registry |
-| `userAgent` | 字符串 | `dsh-github-api/1.1.0` | 请求里的 User-Agent |
+| `userAgent` | 字符串 | `dsh-github-api/1.1.1` | 请求里的 User-Agent |
 
 ## 行为与限制
 
@@ -102,7 +102,7 @@ npm 令牌怎么做：npm 网站 → 头像 → **Access Tokens** → Generate N
 
 ## 兼容性
 
-- DSH 0.2.x 与 0.3.x。设置页依赖 Web 界面（桌面版或 `dsh web` profile）和 `settings.section` 槽位；纯 CLI profile 下五个工具照常可用，只是没有设置页。
+- DSH 0.2.x、0.3.x 与 0.4.x（已在 0.4.1-alpha.1 上实测）。设置页依赖 Web 界面（桌面版或 `dsh web` profile）和 `settings.section` 槽位；纯 CLI profile 下五个工具照常可用，只是没有设置页。
 - 0.3 起 `webServer` 可能比插件行更晚就绪，插件用 `ctx.inject` 等服务可用后再注册设置页接口（0.2 下这段同样成立）。
 - Node ≥ 20（用了 `fetch`、`AbortSignal.any`）。DSH 自带的 Electron 是 Node 24。
 
@@ -120,6 +120,7 @@ icon.svg          插件图标
 
 ## 更新日志
 
+- **1.1.1**：没有功能改动；在 DSH 0.4.1-alpha.1 上重新验证了全部工具和设置页，并把兼容性说明补到 0.4.x。
 - **1.1.0**：新增 npm 发布。设置页多了「npm 发布」区块（保存 / 验证 / 删除 npm 令牌），新增 `npm_publish` 工具（`status` / `save` / `forget` / `publish`）：发布时在包目录里跑 DSH 自带的 pnpm，令牌写进临时 `.npmrc`、用完即删，令牌不进对话。
 - **1.0.4**：`github_request` 新增 `maxChars` / `offset`，长响应可以分段读（以前固定截断在 16000 字符，且没有续读入口）。修正 404 的错误提示：以前 404 也会说「大概率是权限不够」，现在只有 403 才提示权限，404 改为提示检查仓库、分支和路径。
 - **1.0.3**：修 DSH 0.3 下设置页读不到状态的问题。0.3 里插件行可能先于 `webServer` 服务就绪，原来在 `apply` 里当场 `ctx.get('webServer')` 会拿到 `undefined`，三个 `/plugins/github-api/*` 接口根本没有注册（浏览器拿到 404，页面显示读取状态失败）。改成用 `ctx.inject(['webServer'], …)` 等服务就绪后再注册；纯 CLI profile 里仍然只注册四个工具。
